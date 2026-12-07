@@ -1,20 +1,28 @@
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import Cart from '../models/Cart.js';
 
-dotenv.config();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
-// ⚠️⚠️⚠️ WARNING ⚠️⚠️⚠️
-// THIS SCRIPT WILL DELETE ALL DATA IN YOUR DATABASE!
-// Only run this script if you want to completely reset your database.
-// If you have customized products or added new products via admin panel,
-// DO NOT RUN THIS SCRIPT as it will delete all your changes!
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
+
+// Safe database seeding script for NexaStore.
 //
-// To run: node seeders/seed.js
-// ⚠️⚠️⚠️ WARNING ⚠️⚠️⚠️
+// Default (non-destructive, idempotent):
+//   node seeders/seed.js
+//   - Inserts sample products that do not already exist (matched by name).
+//   - Does NOT delete existing users, products, carts, or orders.
+//
+// Optional flags:
+//   --with-users        Also create default demo users if their emails do not exist.
+//   --reset --confirm   Destructive reset: deletes all collections and re-seeds from scratch.
 
 const sampleProducts = [
   {
@@ -204,7 +212,7 @@ const sampleProducts = [
     category: 'Beauty',
     price: 34.99,
     stock: 95,
-    image: 'https://images.unsplash.com/photo-1556228841-b5b6e9f66e96?w=400&h=400&fit=crop',
+    image: 'https://plus.unsplash.com/premium_photo-1679046948896-5f9aa56900e9?w=400&h=400&fit=crop',
     rating: 4.4,
   },
   {
@@ -231,7 +239,7 @@ const sampleProducts = [
     category: 'Other',
     price: 22.99,
     stock: 100,
-    image: 'https://images.unsplash.com/photo-1584062919270-29c24ba5e3d5?w=400&h=400&fit=crop',
+    image: 'https://images.unsplash.com/photo-1613618902610-95d88084ee11?w=400&h=400&fit=crop',
     rating: 4.5,
   },
   {
@@ -277,7 +285,7 @@ const sampleProducts = [
     category: 'Health',
     price: 24.99,
     stock: 150,
-    image: 'https://images.unsplash.com/photo-1550572017-edd951aa8f72?w=400&h=400&fit=crop',
+    image: 'https://images.unsplash.com/photo-1662673143520-721ed4fbe965?w=400&h=400&fit=crop',
     rating: 4.5,
   },
   {
@@ -510,65 +518,81 @@ const sampleProducts = [
 ];
 
 const seedDatabase = async () => {
+  const args = process.argv.slice(2);
+  const isResetRequested = args.includes('--reset');
+  const isConfirmed = args.includes('--confirm');
+  const shouldSeedUsers = args.includes('--with-users');
+
   try {
-    // Safety check - require explicit confirmation
-    const args = process.argv.slice(2);
-    if (!args.includes('--confirm')) {
-      console.log('\n⚠️⚠️⚠️ DANGER ZONE ⚠️⚠️⚠️\n');
-      console.log('This script will DELETE ALL data in your database!');
-      console.log('Including:');
-      console.log('  - All users (except 2 default ones will be recreated)');
-      console.log('  - All products (replaced with seed data)');
-      console.log('  - All orders');
-      console.log('  - All carts');
-      console.log('\n⚠️ If you have customized products or added new products,');
-      console.log('⚠️ they will be PERMANENTLY DELETED!\n');
-      console.log('To run this script, use:');
-      console.log('  node seeders/seed.js --confirm\n');
+    if (isResetRequested && !isConfirmed) {
+      console.log('\nDestructive reset requires explicit confirmation.');
+      console.log('Run: node seeders/seed.js --reset --confirm\n');
       process.exit(0);
     }
 
     await connectDB();
 
-    // Clear existing data
-    await User.deleteMany();
-    await Product.deleteMany();
-    await Order.deleteMany();
-    await Cart.deleteMany();
+    if (isResetRequested && isConfirmed) {
+      // Clear existing data only when explicitly requested with --reset --confirm
+      await User.deleteMany();
+      await Product.deleteMany();
+      await Order.deleteMany();
+      await Cart.deleteMany();
+      console.log('Existing collections cleared.');
+    }
 
-    console.log('Data cleared!');
+    // Safely insert sample products without creating duplicates
+    const existingProducts = await Product.find({}, 'name').lean();
+    const existingNames = new Set(existingProducts.map((p) => p.name));
+    const productsToInsert = sampleProducts.filter(
+      (product) => !existingNames.has(product.name)
+    );
 
-    // Create admin user
-    const adminUser = await User.create({
-      name: 'Admin User',
-      email: 'admin@nexastore.com',
-      password: 'admin123',
-      role: 'admin',
-    });
+    if (productsToInsert.length > 0) {
+      await Product.insertMany(productsToInsert);
+      console.log(`Inserted ${productsToInsert.length} new sample product(s).`);
+    } else {
+      console.log('All sample products already exist. No duplicates inserted.');
+    }
 
-    // Create regular user
-    const regularUser = await User.create({
-      name: 'John Doe',
-      email: 'user@nexastore.com',
-      password: 'user123',
-      role: 'user',
-    });
+    const skippedCount = sampleProducts.length - productsToInsert.length;
+    if (skippedCount > 0 && productsToInsert.length > 0) {
+      console.log(`Skipped ${skippedCount} existing product(s).`);
+    }
 
-    console.log('Users created!');
+    if (shouldSeedUsers || (isResetRequested && isConfirmed)) {
+      const defaultUsers = [
+        {
+          name: 'Admin User',
+          email: 'admin@nexastore.com',
+          password: 'admin123',
+          role: 'admin',
+        },
+        {
+          name: 'John Doe',
+          email: 'user@nexastore.com',
+          password: 'user123',
+          role: 'user',
+        },
+      ];
 
-    // Create products
-    await Product.insertMany(sampleProducts);
+      for (const userData of defaultUsers) {
+        const exists = await User.findOne({ email: userData.email });
+        if (!exists) {
+          await User.create(userData);
+          console.log(`Created user: ${userData.email}`);
+        } else {
+          console.log(`User already exists, skipped: ${userData.email}`);
+        }
+      }
+    }
 
-    console.log('Products created!');
-
-    console.log('Database seeded successfully!');
-    console.log('\nLogin Credentials:');
-    console.log('Admin - Email: admin@nexastore.com, Password: admin123');
-    console.log('User  - Email: user@nexastore.com, Password: user123');
-
-    process.exit();
+    console.log('Database seeding completed safely.');
+    await mongoose.connection.close();
+    process.exit(0);
   } catch (error) {
     console.error(`Error: ${error.message}`);
+    await mongoose.connection.close().catch(() => {});
     process.exit(1);
   }
 };

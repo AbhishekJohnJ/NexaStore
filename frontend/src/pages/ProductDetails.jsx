@@ -4,7 +4,6 @@ import { CartContext } from '../context/CartContext';
 import { AuthContext } from '../context/AuthContext';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
-import { getProductById } from '../data/mockProducts';
 
 const ProductDetails = () => {
   const { id } = useParams();
@@ -14,6 +13,7 @@ const ProductDetails = () => {
   const [product, setProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
@@ -23,25 +23,19 @@ const ProductDetails = () => {
   const fetchProduct = async () => {
     try {
       setLoading(true);
-      try {
-        // Try to fetch from backend first
-        const { data } = await api.get(`/products/${id}`);
-        setProduct(data);
-      } catch (error) {
-        // If backend fails, use mock product
-        console.log('Backend unavailable, using mock product');
-        const mockProduct = getProductById(id);
-        
-        if (mockProduct) {
-          setProduct(mockProduct);
-        } else {
-          toast.error('Product not found');
-          navigate('/');
-        }
-      }
-    } catch (error) {
-      toast.error('Failed to load product');
-      navigate('/');
+      setError(null);
+      const { data } = await api.get(`/products/${id}`);
+      setProduct(data);
+    } catch (err) {
+      setProduct(null);
+      const message =
+        err.response?.status === 404
+          ? 'Product not found'
+          : err.response?.data?.message ||
+            'Failed to load product. Please try again.';
+      setError(message);
+      toast.error(message);
+      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -73,7 +67,30 @@ const ProductDetails = () => {
     );
   }
 
-  if (!product) return null;
+  if (error || !product) {
+    return (
+      <div className="min-h-screen bg-gray-50 py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-white rounded-lg shadow-md p-8 text-center">
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">
+              {error || 'Product not found'}
+            </h2>
+            <p className="text-gray-600 mb-6">
+              We could not load this product right now.
+            </p>
+            <div className="flex justify-center gap-4">
+              <button onClick={fetchProduct} className="btn-primary">
+                Retry
+              </button>
+              <button onClick={() => navigate('/')} className="btn-secondary">
+                Back to Home
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">

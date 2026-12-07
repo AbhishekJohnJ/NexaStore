@@ -16,6 +16,12 @@ export const getCart = async (req, res) => {
         items: [],
         totalPrice: 0,
       });
+    } else {
+      const validItems = cart.items.filter((item) => item.product !== null);
+      if (validItems.length !== cart.items.length) {
+        cart.items = validItems;
+        await cart.save();
+      }
     }
 
     res.json(cart);
@@ -116,6 +122,9 @@ export const updateCartItem = async (req, res) => {
 
     // Check stock
     const product = await Product.findById(productId);
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
     if (product.stock < quantity) {
       return res.status(400).json({ message: 'Insufficient stock' });
     }

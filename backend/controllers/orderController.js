@@ -25,6 +25,11 @@ export const createOrder = async (req, res) => {
 
     // Check stock availability for all items
     for (const item of cart.items) {
+      if (!item.product) {
+        return res.status(400).json({
+          message: 'One or more products in your cart are no longer available',
+        });
+      }
       if (item.product.stock < item.quantity) {
         return res.status(400).json({
           message: `Insufficient stock for ${item.product.name}`,

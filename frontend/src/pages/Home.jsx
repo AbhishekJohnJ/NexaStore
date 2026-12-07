@@ -1,9 +1,8 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import api from '../utils/api';
 import ProductCard from '../components/ProductCard';
 import toast from 'react-hot-toast';
-import { getFilteredProducts } from '../data/mockProducts';
 
 const categories = [
   'All',
@@ -24,6 +23,7 @@ const Home = () => {
   const location = useLocation();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
@@ -65,44 +65,32 @@ const Home = () => {
   const fetchProducts = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const category = selectedCategory === 'All' ? '' : selectedCategory;
-      
-      try {
-        // Try to fetch from backend API first
-        const { data } = await api.get('/products', {
-          params: {
-            search: debouncedSearchQuery,
-            category,
-            sort: sortBy,
-            page,
-            limit: 12,
-            minPrice: debouncedMinPrice || undefined,
-            maxPrice: debouncedMaxPrice || undefined,
-          },
-        });
 
-        setProducts(data.products);
-        setTotalPages(data.pages);
-      } catch (error) {
-        // If backend fails, use mock products (frontend fallback)
-        console.log('Backend unavailable, using mock products');
-        
-        const mockData = getFilteredProducts({
+      const { data } = await api.get('/products', {
+        params: {
           search: debouncedSearchQuery,
           category,
-          sortBy,
+          sort: sortBy,
           page,
           limit: 12,
-          minPrice: debouncedMinPrice,
-          maxPrice: debouncedMaxPrice,
-        });
+          minPrice: debouncedMinPrice || undefined,
+          maxPrice: debouncedMaxPrice || undefined,
+        },
+      });
 
-        setProducts(mockData.products);
-        setTotalPages(mockData.pages);
-      }
-    } catch (error) {
+      setProducts(data.products || []);
+      setTotalPages(data.pages || 1);
+    } catch (err) {
+      setProducts([]);
+      setTotalPages(1);
+      setError(
+        err.response?.data?.message ||
+          'Unable to connect to the server. Please try again.'
+      );
       toast.error('Failed to load products');
-      console.error(error);
+      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -324,6 +312,22 @@ const Home = () => {
               <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-primary-400 absolute top-0"></div>
             </div>
             <p className="mt-4 text-gray-600 font-medium">Loading amazing products...</p>
+          </div>
+        ) : error ? (
+          <div className="text-center py-16">
+            <div className="inline-flex items-center justify-center w-24 h-24 bg-red-100 rounded-full mb-4">
+              <svg className="w-12 h-12 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+            </div>
+            <h3 className="text-2xl font-bold text-gray-800 mb-2">Unable to load products</h3>
+            <p className="text-gray-600 mb-6">{error}</p>
+            <button
+              onClick={fetchProducts}
+              className="px-6 py-3 bg-gradient-to-r from-primary-600 to-primary-700 text-white font-semibold rounded-xl hover:from-primary-700 hover:to-primary-800 transition-colors duration-200 shadow-md"
+            >
+              Retry
+            </button>
           </div>
         ) : products.length > 0 ? (
           <>
